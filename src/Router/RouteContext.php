@@ -33,6 +33,8 @@ final class RouteContext
         private readonly \Closure $respond,
         private readonly \Closure $logger,
         private readonly ?Scope $scopeReader = null,
+        /** The caller's `Idempotency-Key` as the gateway passed it on, or null (ADR-0151 §8). */
+        public readonly ?string $idempotencyKey = null,
     ) {
     }
 

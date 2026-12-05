@@ -3,6 +3,16 @@
 All notable changes to `revenexx/app-sdk` are listed here. The package follows
 [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- **Safe retries from a device (ADR-0151).** `$c->idempotencyKey` carries the
+  `Idempotency-Key` the gateway passed on (null when absent or malformed). New class
+  `Retry`: `createOnce()` creates a record named by a device-made `client_id` once
+  and answers the existing record on a repeat; `updateAtVersion()` applies an edit
+  only at the version it was based on and otherwise throws `409 version_conflict`
+  with the current record (`versionConflict()`); `isClientId()` and
+  `idempotencyKeyFrom()` (`safe-retries` AC-1 to AC-7).
+
 ## 3.3.0
 
 - **`$c->scope($permission, $dimension)` and the actor's data scope and limits

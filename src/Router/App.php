@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Revenexx\AppSdk\Router;
 
 use Revenexx\AppSdk\HttpError;
+use Revenexx\AppSdk\Retry;
 use Revenexx\AppSdk\Settings;
 
 /**
@@ -195,6 +196,7 @@ final class App
                 respond: \Closure::fromCallable($respond),
                 logger: \Closure::fromCallable($log),
                 scopeReader: $this->scope,
+                idempotencyKey: Retry::idempotencyKeyFrom($headers[Retry::IDEMPOTENCY_HEADER] ?? null),
             );
 
             return ($matched[0]['handler'])($c);
