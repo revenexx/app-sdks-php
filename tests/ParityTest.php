@@ -323,6 +323,49 @@ final class ParityTest extends TestCase
     }
 
     /** @return iterable<string, array{array<string, mixed>}> */
+    public static function scopeCases(): iterable
+    {
+        if (self::fixture() === []) {
+            yield from self::absent(1);
+
+            return;
+        }
+        foreach (self::fixture()['scope'] as $case) {
+            yield $case['name'] => [$case];
+        }
+    }
+
+    /** @param array<string, mixed> $case */
+    // runtime-parity AC-10 — The same headers read as the same data scope and limits in both runtimes
+    #[Group('spec:runtime-parity:AC-10')]
+    #[Group('spec:runtime-parity')]
+    #[DataProvider('scopeCases')]
+    public function testReadsTheFixturesDataScope(array $case): void
+    {
+        self::requireFixture();
+        $headers = $case['headers'];
+        $a = Actor::fromHeaders(static fn (string $n): ?string => $headers[$n] ?? null);
+
+        self::assertSame($case['expect'], ['scope' => $a->scope, 'limits' => $a->limits]);
+        foreach ($case['levels'] as $permission => $level) {
+            if ($level === 'scope_unavailable') {
+                try {
+                    $a->scopeOf((string) $permission);
+                    self::fail("scopeOf({$permission}) answered instead of refusing");
+                } catch (HttpError $e) {
+                    self::assertSame(503, $e->status);
+                    self::assertSame('scope_unavailable', $e->errorCode);
+                }
+            } else {
+                self::assertSame($level, $a->scopeOf((string) $permission));
+            }
+        }
+        foreach ($case['limit'] as $name => $value) {
+            self::assertSame($value, $a->limit((string) $name));
+        }
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
     public static function routingCases(): iterable
     {
         if (self::fixture() === []) {

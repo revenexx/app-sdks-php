@@ -13,12 +13,16 @@ namespace Revenexx\AppSdk\Router;
  * verifies no person itself, so `authenticated()` answers false for every
  * caller — the honest answer.
  *
- * A sales rep (ADR-0132 §9) arrives as `x-revenexx-caller: rep` with
- * `x-revenexx-rep` (the rep code) and never with the contact headers. Plane
- * `rep`, trust always `asserted`. Both halves are needed for a rep; a call
- * that says `rep` ignores the contact headers even without a code (the
- * narrower reading). The record-history envelope `x-revenexx-audit` is not
- * read here — the adapters forward it to the data plane unchanged.
+ * A sales user (subject `sales_user`, ADR-0132 §9, ADR-0148) arrives as
+ * `x-revenexx-caller: rep` with `x-revenexx-rep` (the rep code) and never with
+ * the contact headers. Plane `rep`, trust always `asserted`: the caller kind
+ * keeps its name. Both halves are needed for a rep; a call that says `rep`
+ * ignores the contact headers even without a code (the narrower reading). The
+ * record-history envelope `x-revenexx-audit` is not read here — the adapters
+ * forward it to the data plane unchanged.
+ *
+ * The data scope and limits (ADR-0148 §21) arrive the same way for every
+ * subject, in `x-revenexx-scope` and `x-revenexx-limits`; see `Scope`.
  */
 final class Actor
 {
@@ -31,12 +35,17 @@ final class Actor
         'permissions' => 'x-revenexx-permissions',
         'caller' => 'x-revenexx-caller',
         'rep' => 'x-revenexx-rep',
+        'scope' => Scope::HEADERS['scope'],
+        'limits' => Scope::HEADERS['limits'],
     ];
 
     /**
      * @param list<string> $permissions
      * @param 'authenticated'|'asserted'|'none' $trust
      * @param 'rep'|'contact'|'operator'|'system' $plane
+     * @param array{keys: array<string, 'own'|'team'|'all'>, team: ?string, readable: bool}|null $scope
+     *        the data scope the gateway stated, or null when it stated none — never "all"
+     * @param array<string, int|float>|null $limits the limits the gateway stated, or null
      */
     private function __construct(
         public readonly ?string $user,
@@ -47,6 +56,8 @@ final class Actor
         public readonly string $trust,
         public readonly string $plane,
         public readonly ?string $rep,
+        public readonly ?array $scope = null,
+        public readonly ?array $limits = null,
     ) {
     }
 
@@ -79,7 +90,7 @@ final class Actor
         // the SDK does not know — or `authenticated` beside no user — degrades
         // to `asserted`, never upwards.
         $raw = strtolower(trim($read(self::HEADERS['trust'])));
-        // A rep is asserted by the rep portal's server, so a rep call is never
+        // A rep is asserted by the Sales Portal's server, so a rep call is never
         // authenticated — with or without a code.
         $trust = $user === null && $contact === null && $rep === null
             ? 'none'
@@ -87,6 +98,10 @@ final class Actor
         $plane = $rep !== null
             ? 'rep'
             : ($contact !== null ? 'contact' : ($user !== null ? 'operator' : 'system'));
+
+        // Scope and limits belong to the same resolved principal as the
+        // permissions: a rep call without a code states neither.
+        $nobody = $isRepCall && $rep === null;
 
         return new self(
             $user,
@@ -97,12 +112,31 @@ final class Actor
             $trust,
             $plane,
             $rep,
+            $nobody ? null : Scope::read($read(self::HEADERS['scope'])),
+            $nobody ? null : Scope::readLimits($read(self::HEADERS['limits'])),
         );
     }
 
     public function holds(string $permission): bool
     {
         return $permission !== '' && \in_array($permission, $this->permissions, true);
+    }
+
+    /**
+     * The level this permission applies at (`own`, `team`, `all`): the key's
+     * own, else the narrowest of the person's (ADR-0148 §14b). Null when no
+     * scope was stated; throws `503 scope_unavailable` when it could not be
+     * read. For the records behind `own` / `team`, use `$c->scope()`.
+     */
+    public function scopeOf(?string $permission): ?string
+    {
+        return Scope::levelOf($this->scope, $permission);
+    }
+
+    /** A limit by name, or null when none was stated. Null is not "unlimited". */
+    public function limit(string $name): int|float|null
+    {
+        return $this->limits[trim($name)] ?? null;
     }
 
     public function authenticated(): bool

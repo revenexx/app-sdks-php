@@ -438,14 +438,48 @@ $settings = new Settings([
 |---|---|
 | `user`, `email` | the person, when one is known |
 | `contact`, `organization` | the customer contact and organization the call is for |
+| `rep` | the sales user's rep code (caller kind `rep`, subject `sales_user`), or null |
 | `permissions`, `holds('orders.approve')` | what that person may do |
+| `scope`, `scopeOf('customers.read')` | the data scope the gateway stated per key, or null |
+| `limits`, `limit('discount_percent')` | the limits the gateway stated, or null |
 | `trust` | `authenticated`, `asserted` or `none` |
-| `plane` | `contact`, `operator` or `system` |
+| `plane` | `rep`, `contact`, `operator` or `system` |
 
 **Check `trust` before enforcing a per-person rule.** A contact named by a storefront
 server is `asserted`, not proven: `authenticated()` answers `true` only for a person
 the platform verified itself. Today the platform verifies no person itself, so treat
 every contact as asserted.
+
+## Data scope and limits
+
+The gateway states, beside the permissions and the same way for every subject
+(ADR-0148), each key's data scope (`own`, `team` or `all`) and the person's limits.
+`$c->scope($permission, $dimension)` turns a key into the records it reaches:
+
+```php
+$app->get('/customers/organizations', function (RouteContext $c) use ($db) {
+    $where = ['status' => 'active'];
+    $scope = $c->scope('customers.read', 'customers');
+    // null: the gateway stated no scope for this caller. Never read it as "all".
+    if ($scope !== null && !$scope->all) {
+        $where['id'] = $scope->ids; // an empty list matches nothing
+    }
+
+    return $c->json($db->organizations->list(['where' => $where]));
+});
+
+$max = $c->actor->limit('discount_percent'); // null is not "unlimited"
+```
+
+- `null` — no scope stated; a `DataScope` with `all: true` — every record, the gateway
+  is not asked; with `all: false` — only `ids`, and `has($id)` for one record (answer
+  404 for the rest).
+- The membership comes from the gateway, `GET /v1/scope/{dimension}?scope=own|team`,
+  asked at most once per request, dimension and level.
+- A scope that cannot be determined throws `503 scope_unavailable`, never an
+  unscoped answer. A key the person does not hold answers the narrowest of their
+  levels; an unknown level reads as `own`.
+- `new App(['scope' => ['endpoint' => …, 'timeoutMs' => …]])` sets where it is asked.
 
 ## The App's own events
 

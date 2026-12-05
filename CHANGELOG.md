@@ -3,6 +3,19 @@
 All notable changes to `revenexx/app-sdk` are listed here. The package follows
 [semantic versioning](https://semver.org).
 
+## 3.3.0
+
+- **`$c->scope($permission, $dimension)` and the actor's data scope and limits
+  (ADR-0148).** `Actor` reads `x-revenexx-scope` and `x-revenexx-limits` for every
+  subject: `scope` (each key's level `own`, `team` or `all`, and the person's team),
+  `limits`, `scopeOf()` and `limit()`. An absent header is `null`, never "all".
+  `$c->scope()` answers `null`, a `DataScope` for `all`, or the membership the
+  gateway serves at `GET /v1/scope/{dimension}`, asked at most once per request and
+  level. A scope that cannot be determined throws `503 scope_unavailable`, never an
+  unscoped answer. New classes `Router\Scope` and `Router\DataScope`; `App` takes a
+  `scope` option. The docs call the subject `sales_user`; the caller kind and the
+  plane stay `rep` (`data-scope` AC-1 to AC-11).
+
 ## 3.2.0
 
 - **`GatewayCounter` counts zero for an App the tenant does not have.** When the

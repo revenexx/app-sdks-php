@@ -28,8 +28,10 @@ final class App
 
     private Settings $settings;
 
+    private Scope $scope;
+
     /**
-     * @param array{name?: string, health?: bool, healthExtra?: callable(): array<string, mixed>, settings?: array<string, mixed>|Settings, env?: array<string, string|false|null>} $options
+     * @param array{name?: string, health?: bool, healthExtra?: callable(): array<string, mixed>, settings?: array<string, mixed>|Settings, env?: array<string, string|false|null>, scope?: array<string, mixed>|Scope} $options
      */
     public function __construct(private readonly array $options = [])
     {
@@ -37,6 +39,9 @@ final class App
         $this->settings = $settings instanceof Settings
             ? $settings
             : new Settings(['app' => $options['name'] ?? '', ...$settings]);
+        // Where `$c->scope()` asks for a membership (ADR-0148 §24a).
+        $scope = $options['scope'] ?? [];
+        $this->scope = $scope instanceof Scope ? $scope : new Scope($scope);
     }
 
     public function get(string $template, callable $handler): self
@@ -189,6 +194,7 @@ final class App
                 settingsReader: $this->settings,
                 respond: \Closure::fromCallable($respond),
                 logger: \Closure::fromCallable($log),
+                scopeReader: $this->scope,
             );
 
             return ($matched[0]['handler'])($c);

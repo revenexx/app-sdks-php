@@ -32,7 +32,40 @@ final class RouteContext
         private readonly Settings $settingsReader,
         private readonly \Closure $respond,
         private readonly \Closure $logger,
+        private readonly ?Scope $scopeReader = null,
     ) {
+    }
+
+    /** @var array<string, DataScope> memberships asked this request, by dimension and level */
+    private array $scopes = [];
+
+    /**
+     * The records this permission reaches for the acting person in one
+     * dimension (`'customers'`), the same for every subject (ADR-0148 §24).
+     *
+     * Null: the gateway stated no scope for this caller — keep the rule the
+     * App has for that plane, never read it as "all". Otherwise a `DataScope`:
+     * `all`, or the membership the gateway serves, asked at most once per
+     * request and level. A scope that cannot be determined throws
+     * `503 scope_unavailable`. Pass null as the permission for a capability
+     * with no key for the caller's subject (§14b).
+     */
+    public function scope(?string $permission, string $dimension): ?DataScope
+    {
+        $dimension = trim($dimension);
+        if ($dimension === '') {
+            throw new \InvalidArgumentException('scope: a dimension is required, e.g. $c->scope($permission, \'customers\')');
+        }
+        $level = $this->actor->scopeOf($permission);
+        if ($level === null) {
+            return null;
+        }
+        if ($level === 'all') {
+            return DataScope::all();
+        }
+        $key = $dimension . "\0" . $level;
+
+        return $this->scopes[$key] ??= ($this->scopeReader ?? new Scope())->members($this, $level, $dimension);
     }
 
     public function header(string $name): string
