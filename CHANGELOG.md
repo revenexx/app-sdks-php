@@ -3,7 +3,7 @@
 All notable changes to `revenexx/app-sdk` are listed here. The package follows
 [semantic versioning](https://semver.org).
 
-## Unreleased
+## 3.4.0
 
 - **Safe retries from a device (ADR-0151).** `$c->idempotencyKey` carries the
   `Idempotency-Key` the gateway passed on (null when absent or malformed). New class
