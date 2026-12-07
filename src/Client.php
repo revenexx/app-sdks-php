@@ -92,6 +92,29 @@ final class Client
         return $page;
     }
 
+    /**
+     * Count and group in one read: one row per group, keyed by the group
+     * columns, `count`, and `<fn>_<path>` per measure (`avg_completeness_ratio`).
+     * Names are columns or JSON paths, nothing else; `inner` keeps only rows
+     * with a related row matching its `where`. Needs the `list` permission and
+     * an adapter that can aggregate ({@see AggregatesRows}).
+     *
+     * @param array<string, mixed> $query { group, count, sum, avg, min, max, where, inner }
+     * @return list<array<string, mixed>>
+     */
+    public function aggregate(Entity $entity, array $query = []): array
+    {
+        $this->guard($entity, 'list', 'aggregate');
+        // Checked whole before any request: a name that is not a column or a
+        // JSON path never reaches the data plane's select.
+        $plan = Aggregate::plan($entity, $query, fn (string $name): ?Entity => $this->entities[$name] ?? null);
+        if (! $this->adapter instanceof AggregatesRows) {
+            throw new \RuntimeException("{$entity->name}.aggregate() is not supported by the '{$this->adapter->kind()}' adapter");
+        }
+
+        return $this->adapter->aggregate($entity, $plan);
+    }
+
     /** @return array<string, mixed>|null */
     public function get(Entity $entity, int|string $id): ?array
     {

@@ -18,6 +18,9 @@ final class PostgrestError
         '23502' => [400, 'not_null_violation', 'a required value is missing'],
         '23514' => [400, 'check_violation', 'a value is not allowed here'],
         '22P02' => [400, 'invalid_value', 'a value in the request has the wrong format'],
+        // The data plane cancels a statement past its time limit (5 s). Not the
+        // caller's input and not an outage: a read too broad for one request.
+        '57014' => [503, 'query_timeout', 'the query took too long; narrow it and try again'],
     ];
 
     private const CLIENT_STATUS = [

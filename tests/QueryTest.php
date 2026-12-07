@@ -63,8 +63,8 @@ final class QueryTest extends TestCase
     public function testAnUnknownOperatorIsRefused(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage("query: unsupported operator 'cs'");
-        Query::toParams(['where' => ['tags' => ['op' => 'cs', 'value' => '{a}']]]);
+        $this->expectExceptionMessage("query: unsupported operator 'ov'");
+        Query::toParams(['where' => ['tags' => ['op' => 'ov', 'value' => '{a}']]]);
     }
 
     // query-language AC-7 — A null value means "is null"

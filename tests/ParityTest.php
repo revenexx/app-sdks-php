@@ -85,7 +85,127 @@ final class ParityTest extends TestCase
             return;
         }
         foreach (self::fixture()['queries'] as $case) {
-            yield $case['name'] => [$case['query'], $case['params']];
+            yield $case['name'] => [$case['query'], $case['params'], $case['columns'] ?? []];
+        }
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, list<string>}> */
+    public static function jsonMatchCases(): iterable
+    {
+        if (self::fixture() === []) {
+            yield from self::absent(2);
+
+            return;
+        }
+        foreach (self::fixture()['jsonMatches']['matches'] as $case) {
+            yield $case['name'] => [$case['where'], $case['ids']];
+        }
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function aggregateCases(): iterable
+    {
+        if (self::fixture() === []) {
+            yield from self::absent(1);
+
+            return;
+        }
+        foreach (self::fixture()['aggregates']['cases'] as $case) {
+            yield $case['name'] => [$case];
+        }
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function refusedAggregateCases(): iterable
+    {
+        if (self::fixture() === []) {
+            yield from self::absent(1);
+
+            return;
+        }
+        foreach (self::fixture()['aggregates']['refused'] as $case) {
+            yield $case['name'] => [$case['query']];
+        }
+    }
+
+    /** @return array<string, Entity> */
+    private static function aggregateEntities(): array
+    {
+        $entities = [];
+        foreach (self::fixture()['aggregates']['entities'] as $name => $def) {
+            $entities[$name] = new Entity(
+                name: $name,
+                table: $def['table'],
+                pk: $def['pk'],
+                columns: $def['columns'],
+                ops: $def['ops'],
+                trash: $def['trash'] ?? false,
+            );
+        }
+
+        return $entities;
+    }
+
+    /**
+     * @param array<string, mixed> $where
+     * @param list<string>         $ids
+     */
+    // runtime-parity AC-2 — A query matches the same rows in both mocks
+    #[Group('spec:runtime-parity:AC-2')]
+    #[Group('spec:runtime-parity')]
+    #[DataProvider('jsonMatchCases')]
+    public function testTheMockMatchesTheFixturesJsonRows(array $where, array $ids): void
+    {
+        self::requireFixture();
+        $e = new Entity(name: 'docs', table: 't_docs', pk: 'id', columns: self::fixture()['jsonMatches']['columns'], ops: ['list', 'get']);
+        $db = new Client(AdapterRegistry::create('mock', ['seed' => ['docs' => self::fixture()['jsonMatches']['rows']]]), [$e->name => $e]);
+
+        self::assertSame($ids, array_column($db->list($e, ['where' => $where, 'order' => 'id.asc']), 'id'));
+    }
+
+    /** @param array<string, mixed> $case */
+    // runtime-parity AC-11 — An aggregate answers and is sent the same way in both runtimes
+    #[Group('spec:runtime-parity:AC-11')]
+    #[Group('spec:runtime-parity')]
+    #[DataProvider('aggregateCases')]
+    public function testAggregatesAsTheFixtureSays(array $case): void
+    {
+        self::requireFixture();
+        $entities = self::aggregateEntities();
+        $e = $entities[$case['entity']];
+        $db = new Client(AdapterRegistry::create('mock', ['seed' => self::fixture()['aggregates']['seed']]), $entities);
+        self::assertEquals($case['rows'], $db->aggregate($e, $case['query']));
+
+        $urls = [];
+        $adapter = new RemoteAdapter('http://pgrst:3000', transport: static function (string $method, string $url) use (&$urls): array {
+            $urls[] = $url;
+
+            return ['status' => 200, 'body' => '[]'];
+        });
+        (new Client($adapter, $entities))->aggregate($e, $case['query']);
+        $qs = (string) parse_url($urls[0], PHP_URL_QUERY);
+        $pairs = array_map(
+            static fn (string $pair): array => array_map('rawurldecode', explode('=', $pair, 2)),
+            explode('&', $qs),
+        );
+        self::assertSame($case['params'], $pairs);
+    }
+
+    /** @param array<string, mixed> $query */
+    // runtime-parity AC-11 — An aggregate answers and is sent the same way in both runtimes
+    #[Group('spec:runtime-parity:AC-11')]
+    #[Group('spec:runtime-parity')]
+    #[DataProvider('refusedAggregateCases')]
+    public function testRefusesTheFixturesAggregatesAlike(array $query): void
+    {
+        self::requireFixture();
+        $entities = self::aggregateEntities();
+        $db = new Client(AdapterRegistry::create('mock', ['seed' => self::fixture()['aggregates']['seed']]), $entities);
+        try {
+            $db->aggregate($entities['classifications'], $query);
+            self::fail('expected a refusal');
+        } catch (HttpError $err) {
+            self::assertSame([400, 'invalid_aggregate'], [$err->status, $err->errorCode]);
         }
     }
 
@@ -123,12 +243,12 @@ final class ParityTest extends TestCase
     #[Group('spec:runtime-parity:AC-1')]
     #[Group('spec:runtime-parity')]
     #[DataProvider('queries')]
-    public function testSerialisesToTheFixturesParameters(array $query, array $params): void
+    public function testSerialisesToTheFixturesParameters(array $query, array $params, array $columns = []): void
     {
         self::requireFixture();
         $pairs = array_map(
             static fn (string $pair): array => array_map('rawurldecode', explode('=', $pair, 2)),
-            explode('&', Query::toParams($query)),
+            explode('&', Query::toParams($query, $columns)),
         );
 
         self::assertSame($params, $pairs);

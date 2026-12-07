@@ -46,7 +46,7 @@ final class Crud
     /** Query keys the list reads itself. Always accepted, never filters. */
     public const RESERVED_LIST_QUERY_KEYS = ['limit', 'offset', 'order'];
 
-    private const OPERATOR_PREFIX = '/^(?:not|eq|neq|gt|gte|lt|lte|like|ilike|in|is)\./';
+    private const OPERATOR_PREFIX = '/^(?:not|eq|neq|gt|gte|lt|lte|like|ilike|in|is|cs)\./';
 
     /** @param array<string, mixed> $options */
     public static function mount(App $app, Client $client, Entity $entity, array $options): App

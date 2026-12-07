@@ -3,6 +3,23 @@
 All notable changes to `revenexx/app-sdk` are listed here. The package follows
 [semantic versioning](https://semver.org).
 
+## 3.5.0
+
+- **Count and group in one read.** `Client::aggregate($entity, ['group' => …, 'count'
+  => true, 'sum' | 'avg' | 'min' | 'max' => […], 'where' => …, 'inner' => …])` answers
+  one row per group with `count` and `<fn>_<path>` per measure
+  (`avg_completeness_ratio`). Names are columns or JSON paths only; anything else is
+  `400 invalid_aggregate` before any request. `inner` keeps rows with a related row
+  matching its `where` (an inner join on another entity of the client). Needs the
+  `list` permission and an adapter implementing the new `AggregatesRows` (mock and
+  remote do). New class `Aggregate` (`aggregates` AC-1 to AC-10).
+- **JSON paths and `cs` in a `where`.** A key may be `col->key` or `col->>key`, read
+  on the mock as Postgres reads it; `cs` (contains) joins the operators, a list sent
+  as JSON to a JSON column and as an array literal otherwise. `Query::toParams` takes
+  the entity's columns as an optional second argument (`query-language` AC-10, AC-11).
+- **A read past the time limit is `503 query_timeout`.** PostgreSQL `57014` used to
+  answer `500 data_error` (`data-plane-errors` AC-8).
+
 ## 3.4.0
 
 - **Safe retries from a device (ADR-0151).** `$c->idempotencyKey` carries the

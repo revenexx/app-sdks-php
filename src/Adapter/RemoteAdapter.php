@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Revenexx\AppSdk\Adapter;
 
 use Revenexx\AppSdk\Adapter;
+use Revenexx\AppSdk\Aggregate;
+use Revenexx\AppSdk\AggregatesRows;
 use Revenexx\AppSdk\CountsRows;
 use Revenexx\AppSdk\EmitsEvents;
 use Revenexx\AppSdk\EmitTarget;
@@ -30,7 +32,7 @@ use Revenexx\AppSdk\UpdatesConditionally;
  *
  * @phpstan-type Transport callable(string, string, array<int, string>, ?string): array{status: int, body: string, headers?: array<string, string>}
  */
-final class RemoteAdapter implements Adapter, CountsRows, CreatesMany, EmitsEvents, UpdatesConditionally
+final class RemoteAdapter implements Adapter, AggregatesRows, CountsRows, CreatesMany, EmitsEvents, UpdatesConditionally
 {
     /** @var callable(string, string, array<int, string>, ?string): array{status: int, body: string, headers?: array<string, string>} */
     private $transport;
@@ -58,7 +60,7 @@ final class RemoteAdapter implements Adapter, CountsRows, CreatesMany, EmitsEven
 
     public function list(Entity $entity, array $query = []): array
     {
-        $qs = Query::toParams($query);
+        $qs = Query::toParams($query, $entity->columns);
         $answer = $this->send('GET', "/{$entity->table}" . ($qs !== '' ? "?{$qs}" : ''));
         if ($answer['status'] < 200 || $answer['status'] >= 300) {
             // An offset past the end of the result set is a legitimate request.
@@ -77,7 +79,7 @@ final class RemoteAdapter implements Adapter, CountsRows, CreatesMany, EmitsEven
      */
     public function page(Entity $entity, array $query = []): array
     {
-        $qs = Query::toParams($query);
+        $qs = Query::toParams($query, $entity->columns);
         $answer = $this->send('GET', "/{$entity->table}" . ($qs !== '' ? "?{$qs}" : ''), null, 'count=exact');
         $range = $answer['headers']['content-range'] ?? '';
         $total = preg_match('#/(\d+)$#', $range, $m) ? (int) $m[1] : null;
@@ -94,6 +96,18 @@ final class RemoteAdapter implements Adapter, CountsRows, CreatesMany, EmitsEven
         $items = self::decode($answer['body']) ?? [];
 
         return ['items' => $items, 'total' => $total ?? \count($items), 'limit' => $limit, 'offset' => $offset];
+    }
+
+    /**
+     * One GET: PostgREST groups by the plain columns of the select and computes
+     * the aggregates beside them (`select=status,count()`). A statement past
+     * the data plane's time limit is `503 query_timeout` ({@see PostgrestError}).
+     */
+    public function aggregate(Entity $entity, array $plan): array
+    {
+        $rows = $this->request('GET', "/{$entity->table}?" . Aggregate::params($entity, $plan), null, null, $entity->table);
+
+        return Aggregate::answer(\is_array($rows) ? $rows : [], $plan);
     }
 
     public function get(Entity $entity, int|string $id): ?array
@@ -162,7 +176,7 @@ final class RemoteAdapter implements Adapter, CountsRows, CreatesMany, EmitsEven
         $entity->assertKnownFields($patch);
         $rows = $this->request(
             'PATCH',
-            "/{$entity->table}?{$entity->pk}=eq." . rawurlencode((string) $id) . '&' . Query::toParams(['where' => $where]),
+            "/{$entity->table}?{$entity->pk}=eq." . rawurlencode((string) $id) . '&' . Query::toParams(['where' => $where], $entity->columns),
             $patch,
             'return=representation',
             $entity->table,

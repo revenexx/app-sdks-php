@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Revenexx\AppSdk\Adapter;
 
 use Revenexx\AppSdk\Adapter;
+use Revenexx\AppSdk\Aggregate;
+use Revenexx\AppSdk\AggregatesRows;
 use Revenexx\AppSdk\CountsRows;
 use Revenexx\AppSdk\HttpError;
 use Revenexx\AppSdk\EmitsEvents;
@@ -21,7 +23,7 @@ use Revenexx\AppSdk\UpdatesConditionally;
  * fixtures. Does NOT enforce RLS, constraints, triggers or PostgREST semantics —
  * run the `remote` adapter against a dev tenant for that fidelity before deploy.
  */
-final class MockAdapter implements Adapter, CountsRows, CreatesMany, EmitsEvents, RecordsEvents, UpdatesConditionally
+final class MockAdapter implements Adapter, AggregatesRows, CountsRows, CreatesMany, EmitsEvents, RecordsEvents, UpdatesConditionally
 {
     /** @var array<string, array<array-key, array<string, mixed>>> */
     private array $store = [];
@@ -85,6 +87,34 @@ final class MockAdapter implements Adapter, CountsRows, CreatesMany, EmitsEvents
     }
 
     /**
+     * The plan computed in memory: filtered as `list` filters, narrowed by each
+     * inner join to rows with a matching related row, then grouped. A column
+     * the entity does not have is the data plane's 400, as for `list`.
+     */
+    public function aggregate(Entity $entity, array $plan): array
+    {
+        self::assertWhereColumns($entity, $plan['where']);
+        self::assertWhereColumns($entity, array_fill_keys(array_column([...$plan['group'], ...$plan['measures']], 'path'), true));
+        $rows = $this->filter($entity, ['where' => $plan['where']]);
+        foreach ($plan['inner'] as $join) {
+            self::assertWhereColumns($join['entity'], $join['where']);
+            ['local' => $local, 'remote' => $remote] = Aggregate::joinColumns($entity, $join['entity'], $join['on']);
+            $keys = [];
+            foreach ($this->filter($join['entity'], ['where' => $join['where']]) as $r) {
+                if (isset($r[$remote])) {
+                    $keys[] = $r[$remote];
+                }
+            }
+            $rows = array_values(array_filter(
+                $rows,
+                static fn (array $r): bool => isset($r[$local]) && \in_array($r[$local], $keys, true),
+            ));
+        }
+
+        return Aggregate::inMemory($rows, $plan);
+    }
+
+    /**
      * Apply order → offset → limit → select to an already-filtered row set.
      *
      * @param array<int, array<string, mixed>> $rows
@@ -136,9 +166,14 @@ final class MockAdapter implements Adapter, CountsRows, CreatesMany, EmitsEvents
         }
         $unknown = array_values(array_filter(
             array_keys($where),
-            static fn (string|int $k): bool => ! \array_key_exists($k, $entity->columns)
-                && ! \in_array($k, Entity::IMPLICIT_COLUMNS, true)
-                && ! \in_array((string) $k, $entity->flagColumns(), true),
+            static function (string|int $key) use ($entity): bool {
+                // A JSON path (`completeness->>ratio`) names the column it reads into.
+                $k = str_contains((string) $key, '->') ? (Query::parsePath((string) $key)['column'] ?? (string) $key) : $key;
+
+                return ! \array_key_exists($k, $entity->columns)
+                    && ! \in_array($k, Entity::IMPLICIT_COLUMNS, true)
+                    && ! \in_array((string) $k, $entity->flagColumns(), true);
+            },
         ));
         if ($unknown !== []) {
             // Same status, code and message as the remote adapter; the offending

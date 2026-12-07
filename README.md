@@ -193,11 +193,42 @@ Every read takes the same shape: `where`, `select`, `order`, `limit`, `offset`.
 |---|---|
 | `['status' => 'published']` | equal to the value |
 | `['locale' => ['en', 'de']]` | any of the values |
-| `['total' => ['op' => 'gte', 'value' => 100]]` | the comparison: `eq` `neq` `gt` `gte` `lt` `lte` `like` `ilike` `in` `is` |
+| `['total' => ['op' => 'gte', 'value' => 100]]` | the comparison: `eq` `neq` `gt` `gte` `lt` `lte` `like` `ilike` `in` `is` `cs` |
 | `['deleted_at' => null]` | is null |
+| `['completeness->>ratio' => '1']` | a JSON path: `->` compares the JSON value, `->>` its text |
+| `['tags' => ['op' => 'cs', 'value' => ['sale']]]` | contains: the array or JSON column holds the value |
 
 All entries must hold. An `order` without a direction sorts ascending (`'code'` is
 `'code.asc'`).
+
+### Counting and grouping
+
+`aggregate` counts and groups in one read instead of reading every row page by page.
+It answers one row per group:
+
+```php
+$client->aggregate($client->entity('product_classifications'), [
+    'group' => ['system', 'class_code'],
+    'count' => true,
+    'avg' => ['completeness->ratio'],
+    'where' => ['check_state' => 'verified'],
+    'inner' => ['products' => ['where' => ['deleted_at' => null]]], // leave out trashed products
+]);
+// [['system' => 'ECLASS', 'class_code' => '27-01-01-01', 'count' => 412, 'avg_completeness_ratio' => 0.83], …]
+```
+
+The rules are the JavaScript SDK's. `group`, `sum`, `avg`, `min` and `max` take
+columns or JSON paths, and anything else is `400 invalid_aggregate` before any
+request. Each row carries the group columns, `count`, and `<fn>_<path>` per measure
+(`avg_completeness_ratio`), numbers or `null`. Without a measure, `count` is on;
+without a `group`, the answer is one row. `inner` keeps only rows with a related row
+matching its `where` (an inner join on another entity of the client; `on` names the
+foreign-key column when two link them). The rows come in no particular order. It
+needs the `list` permission and an adapter that implements `AggregatesRows` (mock,
+remote, runtime).
+
+Group and filter by indexed columns. The data plane stops a statement after 5 s and
+answers `503 query_timeout`.
 
 ### Adapters
 
@@ -388,6 +419,8 @@ The data client raises `HttpError`s itself:
 | a record still referenced by others, on delete | 409 | `foreign_key_violation` |
 | a required value missing / a check failed | 400 | `not_null_violation` / `check_violation` |
 | a value in the wrong format | 400 | `invalid_value` |
+| `aggregate` with a name that is not a column or a JSON path, or another malformed request | 400 | `invalid_aggregate` |
+| a read the data plane stopped at its statement time limit | 503 | `query_timeout` |
 | the data plane unavailable | 500 | `data_error` |
 
 No table, column or constraint name ever appears in an answer. The full diagnosis is
